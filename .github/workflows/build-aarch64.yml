@@ -19,9 +19,9 @@ jobs:
       - name: Configure Bullseye repositories
         run: |
           cat > /etc/apt/sources.list <<'EOF'
-          deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20260831T000000Z/ bullseye main
-          deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20260831T000000Z/ bullseye-updates main
-          deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20260831T000000Z/ bullseye-security main
+          deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20260831T000000Z/ bullseye main
+          deb [check-valid-until=no] http://snapshot.debian.org/archive/debian/20260831T000000Z/ bullseye-updates main
+          deb [check-valid-until=no] http://snapshot.debian.org/archive/debian-security/20260831T000000Z/ bullseye-security main
           EOF
 
           apt-get clean
