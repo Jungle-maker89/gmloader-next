@@ -14,15 +14,15 @@ jobs:
       image: debian:bullseye
 
     steps:
+
       - name: Configure Bullseye security snapshot
         run: |
           sed -i 's|http://deb.debian.org/debian-security|https://snapshot.debian.org/archive/debian-security/20260831T000000Z/|' /etc/apt/sources.list
+          apt-get clean
           apt-get -o Acquire::Check-Valid-Until=false update
-      - name: Install ARM64 dependencies
-        run: |
           dpkg --add-architecture arm64
-          apt update
-          apt install -y --no-install-recommends \
+          apt-get -o Acquire::Check-Valid-Until=false update
+          apt-get install -y --no-install-recommends \
             python3 git dpkg-dev build-essential binutils \
             python3-clang binutils-aarch64-linux-gnu \
             libstdc++-10-dev-arm64-cross \
