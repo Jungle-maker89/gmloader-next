@@ -1,0 +1,104 @@
+--- a/loader/so_util.cpp
++++ b/loader/so_util.cpp
+@@ -127,6 +127,17 @@
+   mod->shdr = (Elf_Shdr *)((uintptr_t)so_data + mod->ehdr->e_shoff);
+   mod->shstr = (char *)((uintptr_t)so_data + mod->shdr[mod->ehdr->e_shstrndx].sh_offset);
+ 
++  // Keep an unmodified copy of the program headers. The source image buffer is
++  // freed after so_load() returns, and mod->phdr is adjusted in-place below.
++  // dl_iterate_phdr() must expose valid, original ELF program headers.
++  mod->dl_phnum = mod->ehdr->e_phnum;
++  mod->dl_phdr = (Elf_Phdr *)malloc(sizeof(Elf_Phdr) * mod->dl_phnum);
++  if (!mod->dl_phdr) {
++    free(mod);
++    return NULL;
++  }
++  memcpy(mod->dl_phdr, mod->phdr, sizeof(Elf_Phdr) * mod->dl_phnum);
++
+   uintptr_t cave_base = 0;
+   uintptr_t cave_end = 0;
+ 
+@@ -163,6 +174,9 @@
+ 
+   if (shd == MAP_FAILED)
+     goto so_load_err;
++
++  // dl_iterate_phdr reports the ELF load bias, not the first mapped address.
++  mod->dlpi_addr = load_addr - min_vaddr;
+ 
+   // Allocate arena for code patches, trampolines, etc
+   // Ideally right under .text
+@@ -296,8 +310,10 @@
+   return mod;
+ 
+ so_load_err:
+-  if (mod)
++  if (mod) {
++    free(mod->dl_phdr);
+     free(mod);
++  }
+   if (shd != MAP_FAILED)
+     munmap(shd, load_total_sz);
+ 
+--- a/loader/so_util.h
++++ b/loader/so_util.h
+@@ -67,6 +67,9 @@
+ 
+   Elf_Ehdr *ehdr;
+   Elf_Phdr *phdr;
++  Elf_Phdr *dl_phdr; // Original program headers retained for dl_iterate_phdr
++  uint16_t dl_phnum;
++  Elf_Addr dlpi_addr; // ELF load bias (runtime address - lowest p_vaddr)
+   Elf_Shdr *shdr;
+ 
+   Elf_Dyn *dynamic;
+--- a/thunks/libc/misc.cpp
++++ b/thunks/libc/misc.cpp
+@@ -9,20 +9,44 @@
+ #include <stdio.h>
+ #include <stdarg.h>
+ #include <link.h>
++#include <vector>
+ #include <sys/syscall.h>
+ #include "platform.h"
+ #include "so_util.h"
+ 
+ #include "bionic_file.h"
++
++// The Android libraries are loaded by GMLoaderNext's ELF loader rather than
++// by the host dynamic linker. Enumerate that loader's modules and provide the
++// original program headers with the correct ELF load bias.
++extern std::vector<so_module *> loaded_modules;
+ 
+ extern "C" ABI_ATTR int dl_iterate_phdr_impl(
+                  int (*callback)(struct dl_phdr_info *info,
+                                  size_t size, void *data),
+                  void *data)
+ {
+-    // TODO:: Implement a reasonable version of this.
+-    fatal_error("-- dl_iterate_phdr was called! --\n");
+-    return -1;
++    if (!callback) {
++        errno = EINVAL;
++        return -1;
++    }
++
++    for (so_module *mod : loaded_modules) {
++        if (!mod || !mod->dl_phdr || mod->dl_phnum == 0)
++            continue;
++
++        struct dl_phdr_info info = {};
++        info.dlpi_addr = (ElfW(Addr))mod->dlpi_addr;
++        info.dlpi_name = mod->soname ? mod->soname : "";
++        info.dlpi_phdr = (const ElfW(Phdr) *)mod->dl_phdr;
++        info.dlpi_phnum = mod->dl_phnum;
++
++        int result = callback(&info, sizeof(info), data);
++        if (result != 0)
++            return result;
++    }
++
++    return 0;
+ }
+ 
+ extern "C" ABI_ATTR int login_tty_impl(int fd)
