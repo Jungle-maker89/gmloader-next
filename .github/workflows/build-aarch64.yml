@@ -1,0 +1,51 @@
+
+name: Build GMLoaderNext ARM64 - VHR Fix
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bullseye
+
+    steps:
+      - name: Install ARM64 dependencies
+        run: |
+          dpkg --add-architecture arm64
+          apt update
+          apt install -y --no-install-recommends \
+            python3 git dpkg-dev build-essential binutils \
+            python3-clang binutils-aarch64-linux-gnu \
+            libstdc++-10-dev-arm64-cross \
+            linux-libc-dev-arm64-cross \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            libsdl2-dev:arm64 libzip-dev:arm64 \
+            ca-certificates make
+
+      - name: Download source code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Apply dl_iterate_phdr fix
+        run: |
+          git apply fixes/gmloadernext_dl_iterate_phdr.patch
+
+      - name: Compile ARM64
+        run: |
+          make -f Makefile.gmloader \
+            ARCH=aarch64-linux-gnu \
+            LLVM_FILE=/usr/lib/llvm-11/lib/libclang-11.so \
+            LLVM_INC=/usr/aarch64-linux-gnu/include/c++/10/aarch64-linux-gnu \
+            -j$(nproc)
+
+      - name: Upload compiled binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: gmloadernext-aarch64-vhr-fix
+          path: build/aarch64-linux-gnu/gmloader/gmloadernext.aarch64
