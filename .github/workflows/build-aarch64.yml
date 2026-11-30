@@ -40,7 +40,7 @@ jobs:
         run: |
           make -f Makefile.gmloader \
             ARCH=aarch64-linux-gnu \
-            LLVM_FILE=/usr/lib/llvm-11/lib/libclang-11.so \
+            LLVM_FILE=/usr/lib/llvm-11/lib/libclang-11.so.1 \
             LLVM_INC=/usr/aarch64-linux-gnu/include/c++/10/aarch64-linux-gnu \
             -j$(nproc)
 
