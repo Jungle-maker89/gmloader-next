@@ -15,13 +15,19 @@ jobs:
 
     steps:
 
-      - name: Configure Bullseye security snapshot
+      
+      - name: Configure Bullseye repositories
         run: |
-          sed -i 's|http://deb.debian.org/debian-security|https://snapshot.debian.org/archive/debian-security/20260831T000000Z/|' /etc/apt/sources.list
+          cat > /etc/apt/sources.list <<'EOF'
+          deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20260831T000000Z/ bullseye main
+          deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/20260831T000000Z/ bullseye-updates main
+          deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/20260831T000000Z/ bullseye-security main
+          EOF
+
           apt-get clean
-          apt-get -o Acquire::Check-Valid-Until=false update
           dpkg --add-architecture arm64
           apt-get -o Acquire::Check-Valid-Until=false update
+
           apt-get install -y --no-install-recommends \
             python3 git dpkg-dev build-essential binutils \
             python3-clang binutils-aarch64-linux-gnu \
@@ -30,6 +36,7 @@ jobs:
             gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
             libsdl2-dev:arm64 libzip-dev:arm64 \
             ca-certificates make
+
 
       - name: Download source code
         uses: actions/checkout@v4
