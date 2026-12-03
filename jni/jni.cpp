@@ -15,44 +15,47 @@
 extern const JNIInvokeInterface jvm_funcs;
 extern const JNINativeInterface jnienv_funcs;
 static JavaVM *jvm_global = NULL;
+Class JavaObject::clazz = {
+    .classpath = "java/lang/Object",
+    .classname = "Object",
+    .managed_methods = {NULL},
+    .fields = {NULL},
+    .instance_size = sizeof(JavaObject)
+};
+
+static const int java_object_registered =
+    ClassRegistry::register_class(JavaObject::clazz);
 
 template <typename T> ABI_ATTR static T iface_CallNonVirtualMethodV(JNIEnv *env, jobject obj, jclass jclazz, jmethodID meth, va_list va);
 template <typename T> ABI_ATTR static T iface_CallNonVirtualMethodA(JNIEnv *env, jobject obj, jclass jclazz, jmethodID meth, const jvalue *val);
 
 ABI_ATTR static jobjectArray iface_NewObjectArray(JNIEnv *env, jsize len, jclass clz, jobject init)
 {
-    Class *clazz = (Class*)clz;
-    Object *first_elem = (Object*)init;
-
-    if (clazz->instance_size == 0)
+    if (clz == NULL || len < 0)
         return NULL;
 
     ArrayObject *arr = (ArrayObject*)calloc(1, sizeof(ArrayObject));
     if (arr == NULL)
         return NULL;
 
-    arr->instance_clazz = clazz;
+    arr->instance_clazz = (Class*)clz;
     arr->count = len;
-    arr->element_size = clazz->instance_size;
-    arr->elements = (Object*)malloc(clazz->instance_size * len);
+    arr->element_size = sizeof(jobject);
 
-    if (arr->elements == NULL) {
-        free(arr);
-        return NULL;
-    }
-
-    if (first_elem) {
-        for (jsize i = 0; i < len; i++) {
-            uintptr_t offs = (uintptr_t)arr->elements + (arr->element_size * i);
-            memcpy((void*)offs, first_elem, arr->element_size);
+    if (len > 0) {
+        arr->elements = calloc((size_t)len, sizeof(jobject));
+        if (arr->elements == NULL) {
+            free(arr);
+            return NULL;
         }
-    } else {
-        memset(arr->elements, 0, clazz->instance_size * len);
+
+        jobject *elements = (jobject*)arr->elements;
+        for (jsize i = 0; i < len; i++)
+            elements[i] = init;
     }
 
     return (jobjectArray)arr;
 }
-
 ABI_ATTR static jint iface_GetVersion(JNIEnv *env)
 {
     return JNI_VERSION_1_6;
@@ -199,7 +202,7 @@ ABI_ATTR static jobject iface_NewObject(JNIEnv *env, jclass jclazz, jmethodID me
     Class *clazz = (Class*)jclazz;
     if (clazz->instance_size == 0)
         return NULL;
- 
+
     jobject obj = (jobject)calloc(1, clazz->instance_size);
     va_list va;
     va_start(va, methodID);
@@ -285,7 +288,7 @@ static jfieldID GetFieldIdGeneric(const char *func, JNIEnv *env, Class *clz, con
             return (jfieldID)&clz->fields[i];
         }
     }
-   
+
     return NULL;
 }
 
@@ -309,7 +312,7 @@ ABI_ATTR static jfieldID iface_GetFieldID(JNIEnv *env, jclass clazz, const char*
     FieldId *field = (FieldId*)GetFieldIdGeneric("GetFieldID", env, clz, name, sig);
     if (field && (field->is_static == false))
         return (jfieldID)field;
-    
+
     if (clz)
         warning("Class %s does not have field %s (%s).\n", clz->classname, name, sig);
 
@@ -336,7 +339,7 @@ ABI_ATTR static jfieldID iface_GetStaticFieldID(JNIEnv *env, jclass clazz, const
     FieldId *field = (FieldId*)GetFieldIdGeneric("GetStaticFieldID", env, clz, name, sig);
     if (field && (field->is_static == true))
         return (jfieldID)field;
-    
+
     if (clz)
         warning("Class %s does not have static field %s.\n", clz->classname, name, sig);
 
@@ -360,10 +363,10 @@ ABI_ATTR static const jchar* iface_GetStringChars(JNIEnv *env, jstring jstr, jbo
     String *str = (String*)jstr;
     if (isCopy)
         *isCopy = JNI_TRUE;
-   
+
     if (str->str == NULL)
         return NULL;
-   
+
     return (jchar *)strdup(str->str);
 }
 
@@ -406,21 +409,24 @@ ABI_ATTR static jsize iface_GetArrayLength(JNIEnv *env, jarray jarr)
 
 ABI_ATTR static jobject iface_GetObjectArrayElement(JNIEnv *env, jobjectArray jarr, jsize index)
 {
-    ArrayObject* arr = (ArrayObject*)jarr;
-    uintptr_t offs = (uintptr_t)arr->elements + (index * arr->element_size);
-    return (jobject)(offs);
-}
+    ArrayObject *arr = (ArrayObject*)jarr;
 
+    if (arr == NULL || index < 0 || index >= arr->count)
+        return NULL;
+
+    jobject *elements = (jobject*)arr->elements;
+    return elements[index];
+}
 ABI_ATTR static void iface_SetObjectArrayElement(JNIEnv *env, jobjectArray jarr, jsize index, jobject jobj)
 {
-    ArrayObject* arr = (ArrayObject*)jarr;
-    if (jarr == NULL)
+    ArrayObject *arr = (ArrayObject*)jarr;
+
+    if (arr == NULL || index < 0 || index >= arr->count)
         return;
 
-    uintptr_t offs = (intptr_t)arr->elements + (arr->element_size * index);
-    memcpy((void*)offs, (void*)jobj, arr->element_size);
+    jobject *elements = (jobject*)arr->elements;
+    elements[index] = jobj;
 }
-
 ABI_ATTR static jint iface_RegisterNatives(JNIEnv *env, jclass jclazz,
     const JNINativeMethod* methods, jint nMethods)
 {
@@ -471,7 +477,7 @@ ABI_ATTR static void* iface_GetPrimitiveArrayCritical(JNIEnv *env, jarray jarr, 
     // We always return direct references
     if (isCopy)
         *isCopy = false;
-    
+
     return array->elements;
 }
 
@@ -585,7 +591,7 @@ ABI_ATTR static T iface_CallMethodV(JNIEnv *env, jobject obj, jmethodID meth, va
     }
 }
 
-template <typename T> 
+template <typename T>
 ABI_ATTR static T iface_CallMethodA(JNIEnv *env, jobject obj, jmethodID meth, const jvalue *val)
 {
     ManagedMethod *method = (ManagedMethod*)meth;
@@ -660,7 +666,7 @@ ABI_ATTR static T iface_CallStaticMethodV(JNIEnv *env, jclass jclz, jmethodID me
     }
 }
 
-template <typename T> 
+template <typename T>
 ABI_ATTR static T iface_CallStaticMethodA(JNIEnv *env, jclass clz, jmethodID meth, const jvalue *val)
 {
     ManagedMethod *method = (ManagedMethod*)meth;
@@ -734,7 +740,7 @@ ABI_ATTR static T iface_CallNonVirtualMethodV(JNIEnv *env, jobject obj, jclass j
     }
 }
 
-template <typename T> 
+template <typename T>
 ABI_ATTR static T iface_CallNonVirtualMethodA(JNIEnv *env, jobject obj, jclass jclazz, jmethodID meth, const jvalue *val)
 {
     ManagedMethod *method = (ManagedMethod*)meth;
@@ -816,7 +822,7 @@ ABI_ATTR static T iface_NewArray(JNIEnv *env, jsize length)
     if constexpr (std::is_same_v<T, jfloatArray>) t = sizeof(jfloat);
     if constexpr (std::is_same_v<T, jdoubleArray>) t = sizeof(jdouble);
 
-    ArrayObject *array = (ArrayObject *)calloc(1, sizeof(ArrayObject)); 
+    ArrayObject *array = (ArrayObject *)calloc(1, sizeof(ArrayObject));
     array->count = length;
     array->element_size = t;
     array->elements = calloc(length, t);
@@ -833,7 +839,7 @@ ABI_ATTR static T * iface_GetArrayElements(JNIEnv *env, Tarr arr, jboolean *isCo
 
     if (isCopy)
         *isCopy = JNI_TRUE;
-    
+
     T *elements = (T*)malloc(array->count * array->element_size);
     memcpy((void*)elements, array->elements, array->count * array->element_size);
     return elements;
@@ -848,7 +854,7 @@ ABI_ATTR static void iface_ReleaseArrayElements(JNIEnv*, Tarr arr, T *els, jint 
 
     if (mode != JNI_ABORT)
         memcpy(array->elements, els, array->count * array->element_size);
-    
+
     if (mode != JNI_COMMIT)
         free(els);
 }
@@ -1181,7 +1187,7 @@ jint JNI_CreateJavaVM(JavaVM **p_vm, JNIEnv **p_env, void *vm_args)
     }
 
     jvm_global->AttachCurrentThread((JNIEnv**)p_env, NULL);
-    *p_vm = jvm_global; 
+    *p_vm = jvm_global;
 
     return JNI_OK;
 }
