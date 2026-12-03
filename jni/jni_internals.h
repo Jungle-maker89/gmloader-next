@@ -16,6 +16,7 @@ struct Class;
 struct Object;
 struct ArrayObject;
 struct String;
+struct JavaObject;
 
 // Automatic generator for function dispatch
 template <auto F, class... Prelude>
@@ -47,7 +48,7 @@ struct dispatch
             template <typename... Arg>
             BraceCallVoid(Arg... args) { F(args...); };
         };
-        
+
         public:
         static R dispatch_v(Prelude... pre_args, va_list va)
         {
@@ -113,9 +114,14 @@ struct Object {
     virtual Class *_getClass() = 0;
 };
 
+struct JavaObject : public Object {
+    static Class clazz;
+    Class *_getClass() override { return &clazz; }
+};
+
 class ArrayObject : public Object {
 public:
-    Class *_getClass() { return NULL; } // TODO
+    Class *_getClass() override { return &JavaObject::clazz; }
     Class *instance_clazz;
     jsize count;
     jsize element_size;
@@ -126,7 +132,7 @@ struct ManagedMethod {
     Class *clazz;
     const char *name;
     const char *signature;
-    const void *addr_variadic; // For <...> and <va_list> 
+    const void *addr_variadic; // For <...> and <va_list>
     const void *addr_array; // For arrays
     const bool is_static_method;
 
@@ -221,7 +227,7 @@ public:
     char *str;
     String(char *str);
     String(const char *str);
-    
+
     friend String* operator&(_jstring& jstr) { return (String*)&jstr; };
 };
 
